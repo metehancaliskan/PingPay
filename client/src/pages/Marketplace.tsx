@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { useWallet } from '../contexts/WalletContext';
-import { useAssets, type Asset } from '../contexts/AssetContext';
+import { useAssets, type Asset } from '../contexts/ProductContext';
 import { api } from '../services/api';
-import { AssetAccessModal } from '../components/AssetAccessModal';
+import { AssetAccessModal } from '../components/ProductAccessModal';
 
 export function Marketplace() {
   const { isConnected, address } = useWallet();

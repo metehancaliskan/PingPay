@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import { WagmiProvider } from 'wagmi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RainbowKitProvider } from '@rainbow-me/rainbowkit';
-import { AssetProvider } from '@/contexts/AssetContext';
+import { AssetProvider } from '@/contexts/ProductContext';
 import { WalletProvider } from '@/contexts/WalletContext';
 import { config } from '@/config/wagmi';
 import '@rainbow-me/rainbowkit/styles.css';

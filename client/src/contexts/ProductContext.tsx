@@ -5,13 +5,14 @@ import { useWallet } from './WalletContext';
 
 export interface Asset {
   id: string;
-  name: string;
+  title: string;
   description: string;
-  price: string;
-  image: string;
-  seller: string;
+  price: number;
+  file_url?: string;
+  seller_wallet: string;
   category: string;
-  content?: string; // The actual digital content/access URL
+  telegram_username: string;
+  created_at?: string;
   accessType: 'view' | 'download' | 'stream' | 'play';
 }
 
@@ -26,66 +27,52 @@ interface AssetContextType {
   purchasedAssets: PurchasedAsset[];
   purchaseAsset: (asset: Asset, sessionId: string) => void;
   isPurchased: (assetId: string) => boolean;
-  accessAsset: (assetId: string) => PurchasedAsset | null;
+  accessAsset: (assetId: string) => string | null;
   getAssetContent: (assetId: string) => string | null;
 }
 
 const AssetContext = createContext<AssetContextType | undefined>(undefined);
 
-// Mock digital content for different asset types
-const mockAssetContent: Record<string, string> = {
-  '1': 'https://example.com/digital-art-nft.jpg', // Digital Art
-  '2': 'Welcome to your premium content! This exclusive article contains insights about blockchain technology and the future of digital payments.',
-  '3': 'https://example.com/music-album.mp3',
-  '4': 'You have unlocked the Legendary Sword! +50 Attack, +25 Magic Resistance',
-};
 
 export function AssetProvider({ children }: { children: React.ReactNode }) {
   const { address } = useWallet();
   const [purchasedAssets, setPurchasedAssets] = useState<PurchasedAsset[]>([]);
+  const [assetContent, setAssetContent] = useState<Record<string, string>>({});
 
   const purchaseAsset = useCallback((asset: Asset, sessionId: string) => {
-    if (!address) return;
-
     const purchasedAsset: PurchasedAsset = {
       ...asset,
       purchaseId: sessionId,
       purchaseDate: new Date().toISOString(),
       accessCount: 0,
-      content: mockAssetContent[asset.id] || `Digital content for ${asset.name}`,
+      lastAccessed: undefined,
     };
-
-    setPurchasedAssets(prev => {
-      // Remove if already exists (shouldn't happen, but just in case)
-      const filtered = prev.filter(p => p.id !== asset.id);
-      return [...filtered, purchasedAsset];
-    });
-  }, [address]);
+    
+    setPurchasedAssets(prev => [...prev, purchasedAsset]);
+    
+    // Store the asset content for access
+    const assetContent = `Digital content for ${asset.title}`;
+    setAssetContent(prev => ({
+      ...prev,
+      [asset.id]: assetContent
+    }));
+  }, []);
 
   const isPurchased = useCallback((assetId: string) => {
     return purchasedAssets.some(asset => asset.id === assetId);
   }, [purchasedAssets]);
 
-  const accessAsset = useCallback((assetId: string) => {
-    const asset = purchasedAssets.find(a => a.id === assetId);
-    if (!asset) return null;
-
-    // Update access count and last accessed time
-    setPurchasedAssets(prev => 
-      prev.map(a => 
-        a.id === assetId 
-          ? { ...a, accessCount: a.accessCount + 1, lastAccessed: new Date().toISOString() }
-          : a
-      )
-    );
-
-    return asset;
-  }, [purchasedAssets]);
+  const accessAsset = useCallback((assetId: string): string | null => {
+    const purchased = purchasedAssets.find(asset => asset.id === assetId);
+    if (!purchased) return null;
+    
+    // Return the stored content or file URL
+    return assetContent[assetId] || purchased.file_url || null;
+  }, [purchasedAssets, assetContent]);
 
   const getAssetContent = useCallback((assetId: string) => {
-    const asset = purchasedAssets.find(a => a.id === assetId);
-    return asset?.content || null;
-  }, [purchasedAssets]);
+    return assetContent[assetId] || null;
+  }, [assetContent]);
 
   const value: AssetContextType = {
     purchasedAssets,

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useAssets, type Asset } from '../contexts/AssetContext';
+import { useAssets, type Asset } from '../contexts/ProductContext';
 
 interface AssetAccessModalProps {
   asset: Asset;
@@ -34,7 +34,7 @@ export function AssetAccessModal({ asset, onClose }: AssetAccessModalProps) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${asset.name}.txt`;
+    a.download = `${asset.title}`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -78,7 +78,6 @@ export function AssetAccessModal({ asset, onClose }: AssetAccessModalProps) {
               <div className="content-preview">
                 {asset.category === 'art' ? (
                   <div className="image-placeholder">
-                    <span className="large-emoji">{asset.image}</span>
                     <p>🖼️ High-resolution digital artwork</p>
                     <p className="content-note">In a real app, this would display the actual image</p>
                   </div>
@@ -100,30 +99,10 @@ export function AssetAccessModal({ asset, onClose }: AssetAccessModalProps) {
             </div>
           );
         }
-
-      case 'stream':
-        return (
-          <div className="asset-content">
-            <div className="media-player">
-              <div className="player-placeholder">
-                <span className="large-emoji">{asset.image}</span>
-                <p>🎵 Music Player</p>
-                <div className="media-controls">
-                  <button className="play-btn">▶️ Play</button>
-                  <button className="pause-btn">⏸️ Pause</button>
-                  <button className="stop-btn">⏹️ Stop</button>
-                </div>
-                <p className="content-note">In a real app, this would be an actual audio player</p>
-              </div>
-            </div>
-          </div>
-        );
-
       case 'play':
         return (
           <div className="asset-content">
             <div className="game-item">
-              <span className="large-emoji">{asset.image}</span>
               <h3>Game Item Unlocked!</h3>
               <div className="item-details">
                 <p>{content}</p>
@@ -149,7 +128,7 @@ export function AssetAccessModal({ asset, onClose }: AssetAccessModalProps) {
     <div className="modal-overlay" onClick={onClose}>
       <div className="asset-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>{asset.name}</h2>
+          <h2>{asset.title}</h2>
           <button className="close-btn" onClick={onClose}>❌</button>
         </div>
 

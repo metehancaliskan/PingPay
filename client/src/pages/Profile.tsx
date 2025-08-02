@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { useWallet } from '../contexts/WalletContext';
-import { useAssets } from '../contexts/AssetContext';
+import { useAssets } from '../contexts/ProductContext';
 import { api } from '../services/api';
-import { AssetAccessModal } from '../components/AssetAccessModal';
+import { AssetAccessModal } from '../components/ProductAccessModal';
 
 interface Transaction {
   id: string;
@@ -37,21 +37,8 @@ export function Profile() {
         }
       ];
       setTransactions(mockTransactions);
-      loadActiveSessions();
     }
   }, [isConnected]);
-
-  const loadActiveSessions = async () => {
-    setLoading(true);
-    try {
-      const result = await api.getActiveSessions();
-      setActiveSessions(result.sessions || []);
-    } catch (error) {
-      console.error('Failed to load sessions:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleAccessAsset = (asset: any) => {
     const purchasedAsset = accessAsset(asset.id);
@@ -141,7 +128,6 @@ export function Profile() {
               {purchasedAssets.map((asset) => (
                 <div key={asset.id} className="my-asset-card">
                   <div className="asset-header">
-                    <span className="asset-emoji">{asset.image}</span>
                     <div className="asset-title">
                       <h4>{asset.name}</h4>
                       <span className="category-tag">{asset.category}</span>
@@ -232,26 +218,6 @@ export function Profile() {
           ) : (
             <p className="no-data">No transactions yet</p>
           )}
-        </div>
-
-        {/* Quick Actions */}
-        <div className="profile-section">
-          <h3>⚡ Quick Actions</h3>
-          <div className="quick-actions">
-            <button 
-              className="action-btn"
-              onClick={loadActiveSessions}
-              disabled={loading}
-            >
-              🔄 Refresh Sessions
-            </button>
-            <button 
-              className="action-btn"
-              onClick={() => window.open('https://basescan.org/address/' + address, '_blank')}
-            >
-              🔍 View on Basescan
-            </button>
-          </div>
         </div>
       </div>
 
