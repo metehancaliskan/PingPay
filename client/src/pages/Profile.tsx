@@ -34,22 +34,6 @@ export function Profile() {
           amount: '$1.00',
           date: '2024-01-15',
           status: 'completed'
-        },
-        {
-          id: '2',
-          type: 'listing',
-          asset: 'Music Album',
-          amount: '$2.00',
-          date: '2024-01-14',
-          status: 'completed'
-        },
-        {
-          id: '3',
-          type: 'purchase',
-          asset: 'Premium Content Access',
-          amount: '$0.50',
-          date: '2024-01-13',
-          status: 'completed'
         }
       ];
       setTransactions(mockTransactions);

@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { WalletConnect } from './WalletConnect';
+import { ConnectButton } from '@rainbow-me/rainbowkit';
 
 export function Header() {
   const pathname = usePathname();
@@ -39,7 +39,7 @@ export function Header() {
         </nav>
 
         <div className="wallet-section">
-          <WalletConnect />
+          <ConnectButton />
         </div>
       </div>
     </header>

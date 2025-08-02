@@ -25,36 +25,6 @@ export function Marketplace() {
         seller: '0x1234...5678',
         category: 'art',
         accessType: 'view'
-      },
-      {
-        id: '2',
-        name: 'Premium Content Access',
-        description: '24-hour access to exclusive premium content',
-        price: '$0.50',
-        image: '📚',
-        seller: '0x2345...6789',
-        category: 'content',
-        accessType: 'view'
-      },
-      {
-        id: '3',
-        name: 'Music Album',
-        description: 'Latest album from emerging artist',
-        price: '$2.00',
-        image: '🎵',
-        seller: '0x3456...7890',
-        category: 'music',
-        accessType: 'stream'
-      },
-      {
-        id: '4',
-        name: 'Game Item',
-        description: 'Rare in-game weapon with special abilities',
-        price: '$0.75',
-        image: '⚔️',
-        seller: '0x4567...8901',
-        category: 'gaming',
-        accessType: 'play'
       }
     ];
     setAssets(mockAssets);

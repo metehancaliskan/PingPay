@@ -1,8 +1,8 @@
 'use client';
 
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
-import { createWalletClient, custom, type WalletClient } from 'viem';
-import { base } from 'viem/chains';
+import React, { createContext, useContext, useEffect, useMemo } from 'react';
+import { useAccount, useWalletClient } from 'wagmi';
+import type { WalletClient } from 'viem';
 import type { Hex } from 'viem';
 import { updateApiClient } from '../services/api';
 
@@ -19,170 +19,31 @@ interface WalletContextType {
 const WalletContext = createContext<WalletContextType | undefined>(undefined);
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
-  const [isConnected, setIsConnected] = useState(false);
-  const [address, setAddress] = useState<Hex | null>(null);
-  const [walletClient, setWalletClient] = useState<WalletClient | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isConnecting, setIsConnecting] = useState(false);
+  // Use wagmi hooks for wallet state
+  const { address, isConnected, isConnecting } = useAccount();
+  const { data: walletClient } = useWalletClient();
 
   // Update API client whenever wallet client changes
   useEffect(() => {
-    updateApiClient(walletClient);
+    updateApiClient(walletClient || null);
   }, [walletClient]);
 
-  // Check if wallet is already connected on mount
-  useEffect(() => {
-    checkConnection();
-  }, []);
-
-  const checkConnection = async () => {
-    if (typeof window.ethereum !== 'undefined') {
-      try {
-        const accounts = await window.ethereum.request({ 
-          method: 'eth_accounts' 
-        }) as string[];
-        
-        if (accounts.length > 0) {
-          const client = createWalletClient({
-            account: accounts[0] as Hex,
-            chain: base,
-            transport: custom(window.ethereum)
-          });
-          
-          setWalletClient(client);
-          setAddress(accounts[0] as Hex);
-          setIsConnected(true);
-        }
-      } catch (err) {
-        console.error('Failed to check wallet connection:', err);
-      }
-    }
-  };
-
-  const connectWallet = useCallback(async () => {
-    setError(null);
-    setIsConnecting(true);
-
-    try {
-      if (typeof window.ethereum === 'undefined') {
-        throw new Error('Please install MetaMask or another Ethereum wallet');
-      }
-
-      // Request account access
-      const accounts = await window.ethereum.request({ 
-        method: 'eth_requestAccounts' 
-      }) as string[];
-      
-      if (accounts.length === 0) {
-        throw new Error('No accounts found');
-      }
-
-      // Check if on correct network (Base Mainnet)
-      const chainId = await window.ethereum.request({ 
-        method: 'eth_chainId' 
-      }) as string;
-      
-      const baseMainnetChainIdHex = '0x2105'; // 8453 in hex
-      
-      if (chainId !== baseMainnetChainIdHex) {
-        try {
-          await window.ethereum.request({
-            method: 'wallet_switchEthereumChain',
-            params: [{ chainId: baseMainnetChainIdHex }],
-          });
-        } catch (switchError: any) {
-          // This error code indicates that the chain has not been added to browser wallet
-          if (switchError.code === 4902) {
-            await window.ethereum.request({
-              method: 'wallet_addEthereumChain',
-              params: [{
-                chainId: baseMainnetChainIdHex,
-                chainName: 'Base',
-                nativeCurrency: {
-                  name: 'Ethereum',
-                  symbol: 'ETH',
-                  decimals: 18,
-                },
-                rpcUrls: ['https://mainnet.base.org'],
-                blockExplorerUrls: ['https://basescan.org'],
-              }],
-            });
-          } else {
-            throw switchError;
-          }
-        }
-      }
-
-      // Create viem wallet client
-      const client = createWalletClient({
-        account: accounts[0] as Hex,
-        chain: base,
-        transport: custom(window.ethereum)
-      });
-
-      setWalletClient(client);
-      setAddress(accounts[0] as Hex);
-      setIsConnected(true);
-    } catch (err: any) {
-      setError(err.message || 'Failed to connect wallet');
-      console.error('Wallet connection error:', err);
-    } finally {
-      setIsConnecting(false);
-    }
-  }, []);
-
-  const disconnectWallet = useCallback(() => {
-    setWalletClient(null);
-    setAddress(null);
-    setIsConnected(false);
-    setError(null);
-  }, []);
-
-  // Listen for account changes
-  useEffect(() => {
-    if (typeof window.ethereum !== 'undefined') {
-      const handleAccountsChanged = async (accounts: string[]) => {
-        if (accounts.length === 0) {
-          disconnectWallet();
-        } else if (accounts[0] !== address) {
-          // Re-connect with new account
-          const client = createWalletClient({
-            account: accounts[0] as Hex,
-            chain: base,
-            transport: custom(window.ethereum!)
-          });
-          
-          setWalletClient(client);
-          setAddress(accounts[0] as Hex);
-          setIsConnected(true);
-        }
-      };
-
-      const handleChainChanged = () => {
-        
-        window.location.reload();
-      };
-
-      window.ethereum.on('accountsChanged', handleAccountsChanged);
-      window.ethereum.on('chainChanged', handleChainChanged);
-      return () => {
-        if (typeof window.ethereum !== 'undefined') {
-          window.ethereum.removeListener('accountsChanged', handleAccountsChanged);
-          window.ethereum.removeListener('chainChanged', handleChainChanged);
-        }
-      };
-    }
-  }, [address, disconnectWallet]);
-
-  const value: WalletContextType = {
+  // Memoized context value
+  const value: WalletContextType = useMemo(() => ({
     isConnected,
-    address,
-    walletClient,
-    error,
+    address: address as Hex || null,
+    walletClient: walletClient || null,
+    error: null, // RainbowKit handles errors internally
     isConnecting,
-    connectWallet,
-    disconnectWallet,
-  };
+    connectWallet: async () => {
+      // RainbowKit handles connection through its ConnectButton
+      // This is a no-op since connection is handled by RainbowKit UI
+    },
+    disconnectWallet: () => {
+      // RainbowKit handles disconnection through its ConnectButton
+      // This is a no-op since disconnection is handled by RainbowKit UI
+    },
+  }), [isConnected, address, walletClient, isConnecting]);
 
   return (
     <WalletContext.Provider value={value}>

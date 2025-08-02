@@ -71,43 +71,13 @@ async function post(url: string, data?: any): Promise<any> {
 
 // API endpoints
 export const api = {
-  // Free endpoints
-  getHealth: async () => {
-    return get("/api/health");
-  },
-
-  getActiveSessions: async () => {
-    return get("/api/sessions");
-  },
-
-  // Paid endpoints with x402
-  getWeatherData: async () => {
-    console.log("🌤️ Fetching weather data (costs $0.001)...");
-    const data = await get("/api/weather");
-    console.log("✅ Weather data received:", data);
-    return data;
-  },
-
-  getPremiumData: async () => {
-    console.log("📊 Fetching premium analytics (costs $0.01)...");
-    const data = await get("/api/premium-data");
-    console.log("✅ Premium data received:", data);
-    return data;
-  },
-
-  purchase24HourSession: async () => {
-    console.log("🔐 Purchasing 24-hour session access (costs $1.00)...");
-    const data = await post("/api/pay/session");
-    console.log("✅ 24-hour session created:", data);
-    return data;
-  },
-
   purchaseOneTimeAccess: async () => {
     console.log("⚡ Purchasing one-time access (costs $0.10)...");
     const data = await post("/api/pay/onetime");
     console.log("✅ One-time access granted:", data);
     return data;
   },
+  
 };
 
 // Types for API responses
