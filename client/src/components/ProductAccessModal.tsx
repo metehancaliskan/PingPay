@@ -18,34 +18,49 @@ export function AssetAccessModal({ asset, onClose }: AssetAccessModalProps) {
       setLoading(true);
       // Simulate loading time for content
       await new Promise(resolve => setTimeout(resolve, 500));
-      const assetContent = getAssetContent(asset.id);
+      const assetContent = getAssetContent(asset.product_id);  // Changed from asset.id to asset.product_id
       setContent(assetContent);
       setLoading(false);
     };
 
     loadContent();
-  }, [asset.id, getAssetContent]);
+  }, [asset.product_id, getAssetContent]);  // Changed from asset.id
 
   const handleDownload = () => {
-    if (!content) return;
+    if (!asset.file_url && !content) return;
     
-    // For demo purposes, create a blob and download
-    const blob = new Blob([content], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${asset.title}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    // If we have a file_url from Supabase, download directly
+    if (asset.file_url) {
+      const a = document.createElement('a');
+      a.href = asset.file_url;
+      a.download = `${asset.title}`;
+      a.target = '_blank';  // Open in new tab for external URLs
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      return;
+    }
+    
+    // Fallback: create blob from content
+    if (content) {
+      const blob = new Blob([content], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${asset.title}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
   };
 
   const handleCopyLink = () => {
-    if (!content) return;
+    const contentToCopy = asset.file_url || content;
+    if (!contentToCopy) return;
     
-    navigator.clipboard.writeText(content).then(() => {
-      alert('Content copied to clipboard!');
+    navigator.clipboard.writeText(contentToCopy).then(() => {
+      alert(asset.file_url ? 'File URL copied to clipboard!' : 'Content copied to clipboard!');
     }).catch(() => {
       alert('Failed to copy content');
     });
@@ -61,7 +76,7 @@ export function AssetAccessModal({ asset, onClose }: AssetAccessModalProps) {
       );
     }
 
-    if (!content) {
+    if (!content && !asset.file_url) {
       return (
         <div className="modal-error">
           <p>❌ Unable to load asset content</p>
@@ -69,10 +84,42 @@ export function AssetAccessModal({ asset, onClose }: AssetAccessModalProps) {
       );
     }
 
+    // If we have a file_url, show file info
+    if (asset.file_url) {
+      const fileName = asset.file_url.split('/').pop() || 'file';
+      return (
+        <div className="asset-content">
+          <div className="file-info">
+            <div className="file-preview">
+              <div className="file-icon">📁</div>
+              <div className="file-details">
+                <h4>📎 {asset.title}</h4>
+                <p className="file-name">{fileName}</p>
+                <p className="file-note">Click download to save this file to your device</p>
+              </div>
+            </div>
+            
+            {asset.category === 'image' || asset.category === 'art' ? (
+              <div className="image-preview">
+                <img 
+                  src={asset.file_url} 
+                  alt={asset.title}
+                  style={{ maxWidth: '100%', maxHeight: '200px', objectFit: 'contain' }}
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                />
+              </div>
+            ) : null}
+          </div>
+        </div>
+      );
+    }
+
+    // Fallback content rendering for text content
     switch (asset.accessType) {
       case 'view':
-        if (content.startsWith('http')) {
-          // It's a URL (image, etc.)
+        if (content && content.startsWith('http')) {
           return (
             <div className="asset-content">
               <div className="content-preview">
@@ -90,7 +137,6 @@ export function AssetAccessModal({ asset, onClose }: AssetAccessModalProps) {
             </div>
           );
         } else {
-          // It's text content
           return (
             <div className="asset-content">
               <div className="text-content">
@@ -138,13 +184,13 @@ export function AssetAccessModal({ asset, onClose }: AssetAccessModalProps) {
 
         <div className="modal-footer">
           <div className="asset-actions">
-            {asset.accessType === 'view' && (
+            {(asset.file_url || content) && (
               <button className="action-btn secondary" onClick={handleCopyLink}>
-                📋 Copy Content
+                📋 {asset.file_url ? 'Copy File URL' : 'Copy Content'}
               </button>
             )}
             
-            {(asset.accessType === 'view' || asset.accessType === 'download') && (
+            {(asset.file_url || content) && (
               <button className="action-btn secondary" onClick={handleDownload}>
                 ⬇️ Download
               </button>
@@ -159,6 +205,11 @@ export function AssetAccessModal({ asset, onClose }: AssetAccessModalProps) {
             <p className="access-note">
               💡 You own this digital asset and can access it anytime from your profile
             </p>
+            {asset.telegram_username && (
+              <p className="seller-contact">
+                📱 Contact seller: {asset.telegram_username}
+              </p>
+            )}
           </div>
         </div>
       </div>

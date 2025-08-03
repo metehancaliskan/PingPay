@@ -5,6 +5,7 @@ import { useWallet } from '../contexts/WalletContext';
 import { useAssets, type Asset } from '../contexts/ProductContext';
 import { api } from '../services/api';
 import { AssetAccessModal } from '../components/ProductAccessModal';
+import { createClient } from '../utils/supabase/client';
 
 export function Marketplace() {
   const { isConnected, address } = useWallet();
@@ -12,23 +13,63 @@ export function Marketplace() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [loading, setLoading] = useState(false);
   const [accessingAsset, setAccessingAsset] = useState<Asset | null>(null);
+  const [fetchingProducts, setFetchingProducts] = useState(true);
 
-  // Mock assets data with enhanced structure
+  // Fetch products from Supabase
   useEffect(() => {
-    const mockAssets: Asset[] = [
-      {
-        id: '1',
-        name: 'Digital Art NFT',
-        description: 'Beautiful digital artwork created by renowned artist',
-        price: '$0.10',
-        image: '🎨',
-        seller: '0x1234...5678',
-        category: 'art',
-        accessType: 'view'
+    const fetchProducts = async () => {
+      try {
+        setFetchingProducts(true);
+        const supabase = createClient();
+        
+        const { data: products, error } = await supabase
+          .from('products')
+          .select('*')
+          .order('created_at', { ascending: false });
+
+        if (error) {
+          console.error('Error fetching products:', error);
+          alert('Failed to load products from database');
+          return;
+        }
+
+        // Map database products to Asset interface
+        const mappedAssets: Asset[] = products.map(product => ({
+          product_id: product.product_id,
+          title: product.title,
+          description: product.description,
+          price: product.price,
+          seller_wallet: product.seller_wallet,
+          category: product.category || 'data',
+          file_url: product.file_url,
+          telegram_username: product.telegram_username || '@unknown',
+          created_at: product.created_at,
+          accessType: getAccessTypeFromCategory(product.category || 'data')
+        }));
+
+        setAssets(mappedAssets);
+        console.log(`✅ Loaded ${mappedAssets.length} products from database`);
+      } catch (error) {
+        console.error('Failed to fetch products:', error);
+        alert('Failed to load products. Please try again.');
+      } finally {
+        setFetchingProducts(false);
       }
-    ];
-    setAssets(mockAssets);
+    };
+
+    fetchProducts();
   }, []);
+
+  // Determine access type based on category
+  const getAccessTypeFromCategory = (category: string): 'view' | 'download' | 'stream' | 'play' => {
+    switch (category.toLowerCase()) {
+      case 'music': return 'stream';
+      case 'game': return 'play';
+      case 'art':
+      case 'image': return 'view';
+      default: return 'download';
+    }
+  };
 
   const handlePurchase = async (asset: Asset) => {
     if (!isConnected) {
@@ -43,16 +84,21 @@ export function Marketplace() {
 
     setLoading(true);
     try {
-      console.log('🔄 Starting purchase for asset:', asset.name);
+      console.log('🔄 Starting purchase for asset:', asset.title);
       console.log('💰 Wallet connected:', address);
       
-      // Use the existing payment API for demo purposes
-      const result = await api.purchaseOneTimeAccess();
+      // Send purchase data directly to the payment endpoint
+      const result = await api.purchaseOneTimeAccess({
+        buyer_wallet: address,
+        product_id: asset.product_id,
+      });
+      
+      console.log('✅ Payment completed:', result);
       
       // Record the purchase in our asset context
       purchaseAsset(asset, result.sessionId);
       
-      alert(`Successfully purchased ${asset.name}! You can now access it.`);
+      alert(`Successfully purchased ${asset.title}! You can now access it.`);
     } catch (error) {
       console.error('Purchase failed:', error);
       alert('Purchase failed. Please try again.');
@@ -62,7 +108,7 @@ export function Marketplace() {
   };
 
   const handleAccess = (asset: Asset) => {
-    const purchasedAsset = accessAsset(asset.id);
+    const purchasedAsset = accessAsset(asset.product_id);
     if (purchasedAsset) {
       setAccessingAsset(asset);
     } else {
@@ -71,7 +117,7 @@ export function Marketplace() {
   };
 
   const getActionButton = (asset: Asset) => {
-    const owned = isPurchased(asset.id);
+    const owned = isPurchased(asset.product_id);
     
     if (owned) {
       return (
@@ -118,37 +164,47 @@ export function Marketplace() {
         </div>
       )}
 
-      <div className="assets-grid">
-        {assets.map((asset) => {
-          const owned = isPurchased(asset.id);
-          
-          return (
-            <div key={asset.id} className={`asset-card ${owned ? 'owned' : ''}`}>
-              {owned && <div className="ownership-badge">✅ Owned</div>}
-              
-              <div className="asset-image">
-                <span className="asset-emoji">{asset.image}</span>
-              </div>
-              
-              <div className="asset-info">
-                <h3>{asset.name}</h3>
-                <p className="asset-description">{asset.description}</p>
+      {fetchingProducts ? (
+        <div className="loading-container">
+          <div className="loading-spinner">🔄</div>
+          <p>Loading products from database...</p>
+        </div>
+      ) : assets.length === 0 ? (
+        <div className="empty-state">
+          <p>📭 No products available yet. Be the first to list a product!</p>
+        </div>
+      ) : (
+        <div className="assets-grid">
+          {assets.map((asset) => {
+            const owned = isPurchased(asset.product_id);
+            
+            return (
+              <div key={asset.product_id} className={`asset-card ${owned ? 'owned' : ''}`}>
+                {owned && <div className="ownership-badge">✅ Owned</div>}
                 
-                <div className="asset-details">
-                  <span className="asset-price">{asset.price}</span>
-                  <span className="asset-seller">By: {asset.seller}</span>
+                <div className="asset-info">
+                  <h3>{asset.title}</h3>
+                  <p className="asset-description">{asset.description}</p>
+                  
+                  <div className="asset-details">
+                    <span className="asset-price">${asset.price.toFixed(2)}</span>
+                    <span className="asset-seller">By: {asset.seller_wallet.slice(0, 8)}...</span>
+                  </div>
+                  
+                  <div className="asset-category">
+                    <span className="category-tag">{asset.category}</span>
+                    {asset.telegram_username && (
+                      <span className="telegram-contact">📱 {asset.telegram_username}</span>
+                    )}
+                  </div>
+                  
+                  {getActionButton(asset)}
                 </div>
-                
-                <div className="asset-category">
-                  <span className="category-tag">{asset.category}</span>
-                </div>
-                
-                {getActionButton(asset)}
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Asset Access Modal */}
       {accessingAsset && (

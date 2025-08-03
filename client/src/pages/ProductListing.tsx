@@ -355,12 +355,6 @@ Last error: ${altError.message}`);
     } catch (error) {
       console.error('Product listing failed:', error);
       
-      // Run diagnostics if it's a storage error
-      if (error instanceof Error && error.message.includes('Storage')) {
-        console.log('🔧 Running storage diagnostics...');
-        await diagnoseBucketConfiguration();
-      }
-      
       alert(`Failed to list product: ${error instanceof Error ? error.message : 'Unknown error'}`);
     } finally {
       setLoading(false);
@@ -510,33 +504,6 @@ Last error: ${altError.message}`);
                   disabled={loading}
                 >
                   {loading ? 'Creating Listing...' : 'List Product'}
-                </button>
-                
-                <button 
-                  type="button" 
-                  className="diagnostic-btn"
-                  onClick={async () => {
-                    console.log('🔧 Manual storage diagnostic requested...');
-                    const result = await diagnoseBucketConfiguration();
-                    if (result) {
-                      alert('✅ Storage configuration looks good!');
-                    } else {
-                      alert('❌ Storage configuration issues detected. Check the console for details.');
-                    }
-                  }}
-                  disabled={loading}
-                  style={{
-                    marginTop: '10px',
-                    background: '#6b7280',
-                    color: 'white',
-                    padding: '8px 16px',
-                    border: 'none',
-                    borderRadius: '4px',
-                    cursor: 'pointer',
-                    fontSize: '14px'
-                  }}
-                >
-                  🔍 Test Storage
                 </button>
               </div>
             </form>

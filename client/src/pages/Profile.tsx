@@ -3,42 +3,47 @@
 import React, { useState, useEffect } from 'react';
 import { useWallet } from '../contexts/WalletContext';
 import { useAssets } from '../contexts/ProductContext';
-import { api } from '../services/api';
 import { AssetAccessModal } from '../components/ProductAccessModal';
+import { api, type Purchase } from '../services/api';
 
 interface Transaction {
   id: string;
-  type: 'purchase' | 'sale' | 'listing';
+  type: 'purchase' | 'access';
   asset: string;
   amount: string;
   date: string;
-  status: 'completed' | 'pending' | 'failed';
 }
 
 export function Profile() {
   const { isConnected, address } = useWallet();
   const { purchasedAssets, accessAsset } = useAssets();
-  const [activeSessions, setActiveSessions] = useState<any[]>([]);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState('assets');
+  const [selectedTimeframe, setSelectedTimeframe] = useState('all');
   const [accessingAsset, setAccessingAsset] = useState<any>(null);
+  const [dbPurchases, setDbPurchases] = useState<Purchase[]>([]);
+  const [loadingPurchases, setLoadingPurchases] = useState(false);
 
-  // Mock transaction history
+  // Fetch purchase history from database
   useEffect(() => {
-    if (isConnected) {
-      const mockTransactions: Transaction[] = [
-        {
-          id: '1',
-          type: 'purchase',
-          asset: 'Digital Art NFT',
-          amount: '$1.00',
-          date: '2024-01-15',
-          status: 'completed'
+    const fetchPurchaseHistory = async () => {
+      if (!address || !isConnected) return;
+      
+      setLoadingPurchases(true);
+      try {
+        const response = await api.getPurchases(address);
+        if (response.success) {
+          setDbPurchases(response.purchases);
+          console.log(`📄 Loaded ${response.purchases.length} purchases from database`);
         }
-      ];
-      setTransactions(mockTransactions);
-    }
-  }, [isConnected]);
+      } catch (error) {
+        console.error('Failed to fetch purchase history:', error);
+      } finally {
+        setLoadingPurchases(false);
+      }
+    };
+
+    fetchPurchaseHistory();
+  }, [address, isConnected]);
 
   const handleAccessAsset = (asset: any) => {
     const purchasedAsset = accessAsset(asset.id);
@@ -103,7 +108,7 @@ export function Profile() {
       <div className="profile-content">
         {/* Wallet Info */}
         <div className="profile-section">
-          <h3>🔐 Wallet Information</h3>
+          <h3>Wallet Information</h3>
           <div className="wallet-info">
             <div className="info-item">
               <label>Address:</label>
@@ -122,14 +127,14 @@ export function Profile() {
 
         {/* My Assets */}
         <div className="profile-section">
-          <h3>🎁 My Digital Assets</h3>
+          <h3>My Digital Products</h3>
           {purchasedAssets.length > 0 ? (
             <div className="my-assets-grid">
               {purchasedAssets.map((asset) => (
-                <div key={asset.id} className="my-asset-card">
+                <div key={asset.product_id} className="my-asset-card">
                   <div className="asset-header">
                     <div className="asset-title">
-                      <h4>{asset.name}</h4>
+                      <h4>{asset.title}</h4>
                       <span className="category-tag">{asset.category}</span>
                     </div>
                   </div>
@@ -164,59 +169,28 @@ export function Profile() {
 
         {/* Active Sessions */}
         <div className="profile-section">
-          <h3>🎫 Active Sessions</h3>
-          {loading ? (
-            <p>Loading sessions...</p>
-          ) : activeSessions.length > 0 ? (
+          <h3>📄 Purchase History</h3>
+          {loadingPurchases ? (
+            <p>Loading purchase history...</p>
+          ) : dbPurchases.length > 0 ? (
             <div className="sessions-list">
-              {activeSessions.map((session: any, index: number) => (
-                <div key={session.id || index} className="session-card">
+              {dbPurchases.map((purchase: Purchase, index: number) => (
+                <div key={purchase.purchase_id || index} className="session-card">
                   <div className="session-info">
-                    <span className="session-type">{session.type || 'Unknown'}</span>
-                    <span className="session-id">ID: {session.id}</span>
-                  </div>
-                  <div className="session-expires">
-                    Expires: {session.expiresAt ? formatDate(session.expiresAt) : 'N/A'}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="no-data">No active sessions</p>
-          )}
-        </div>
-
-        {/* Transaction History */}
-        <div className="profile-section">
-          <h3>📊 Transaction History</h3>
-          {transactions.length > 0 ? (
-            <div className="transactions-list">
-              {transactions.map((transaction) => (
-                <div key={transaction.id} className="transaction-card">
-                  <div className="transaction-icon">
-                    {getTypeIcon(transaction.type)}
-                  </div>
-                  <div className="transaction-details">
-                    <div className="transaction-asset">{transaction.asset}</div>
-                    <div className="transaction-meta">
-                      <span className="transaction-type">{transaction.type}</span>
-                      <span className="transaction-date">{formatDate(transaction.date)}</span>
-                    </div>
-                  </div>
-                  <div className="transaction-amount">
-                    {transaction.amount}
-                  </div>
-                  <div 
-                    className="transaction-status"
-                    style={{ color: getStatusColor(transaction.status) }}
-                  >
-                    {transaction.status}
+                    <span className="session-type">Purchase</span>
+                    <span className="session-id">Product ID: {purchase.product_id}</span>
+                    <span className="session-date">
+                      {formatDate(purchase.purchase_timestamp)}
+                    </span>
+                    {purchase.x402_tx_id && (
+                      <span className="transaction-id">TX: {purchase.x402_tx_id}</span>
+                    )}
                   </div>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="no-data">No transactions yet</p>
+            <p className="no-data">No purchases recorded in database yet</p>
           )}
         </div>
       </div>

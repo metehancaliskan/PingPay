@@ -5,9 +5,20 @@ import { cors } from "hono/cors";
 import { paymentMiddleware, Network } from "x402-hono";
 import { v4 as uuidv4 } from "uuid";
 import { facilitator } from "@coinbase/x402";
+import { createClient } from "@supabase/supabase-js";
 
 config();
 
+// Initialize Supabase client
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY; // Use service role key for server-side
+const supabase = supabaseUrl && supabaseServiceKey 
+  ? createClient(supabaseUrl, supabaseServiceKey)
+  : null;
+
+if (!supabase) {
+  console.warn("⚠️  Supabase not configured - purchase saving will be disabled");
+}
 
 const payTo = process.env.ADDRESS as `0x${string}`;
 const network = (process.env.NETWORK as Network) || "base";
@@ -31,7 +42,7 @@ interface Session {
   id: string;
   createdAt: Date;
   expiresAt: Date;
-  type: "24hour" | "onetime";
+  type: "onetime";
   used?: boolean;
 }
 
@@ -42,11 +53,6 @@ app.use(
   paymentMiddleware(
     payTo,
     {
-      // 24-hour session access
-      "/api/pay/session": {
-        price: "$1.00",
-        network,
-      },
       // One-time access/payment
       "/api/pay/onetime": {
         price: "$0.10",
@@ -90,39 +96,24 @@ app.get("/api/payment-options", (c) => {
   });
 });
 
-// Paid endpoint - 24-hour session access ($1.00)
-app.post("/api/pay/session", (c) => {
-  const sessionId = uuidv4();
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000); // 24 hours
-  
-  const session: Session = {
-    id: sessionId,
-    createdAt: now,
-    expiresAt,
-    type: "24hour",
-  };
-
-  sessions.set(sessionId, session);
-
-  return c.json({
-    success: true,
-    sessionId,
-    message: "24-hour access granted!",
-    session: {
-      id: sessionId,
-      type: "24hour",
-      createdAt: now.toISOString(),
-      expiresAt: expiresAt.toISOString(),
-      validFor: "24 hours",
-    },
-  });
-});
 
 // Paid endpoint - one-time access/payment ($0.10)
 app.post("/api/pay/onetime", async (c) => {
   const sessionId = uuidv4();
   const now = new Date();
+  
+  // Parse request body to get purchase information
+  let buyerWallet = null;
+  let productId = null;
+  
+  try {
+    const body = await c.req.json();
+    buyerWallet = body.buyer_wallet;
+    productId = body.product_id;
+    console.log('🔍 Purchase data received:', { buyerWallet, productId });
+  } catch (error) {
+    console.log('📝 No purchase data provided, proceeding with payment only');
+  }
   
   const session: Session = {
     id: sessionId,
@@ -134,6 +125,32 @@ app.post("/api/pay/onetime", async (c) => {
 
   sessions.set(sessionId, session);
 
+  // Save purchase to Supabase if purchase data is provided and Supabase is configured
+  if (supabase && buyerWallet && productId) {
+    try {
+      console.log('💾 Saving purchase to Supabase database...');
+      const { data, error } = await supabase
+        .from('purchases')
+        .insert({
+          buyer_wallet: buyerWallet,
+          product_id: productId,
+          x402_tx_id: null, // Will be updated when you have actual transaction IDs
+        })
+        .select()
+        .single();
+
+      if (error) {
+        console.error('❌ Failed to save purchase to database:', error);
+        // Don't fail the payment, just log the error
+      } else {
+        console.log('✅ Purchase saved to database:', data);
+      }
+    } catch (dbError) {
+      console.error('❌ Database error:', dbError);
+      // Continue with payment success even if database save fails
+    }
+  }
+
   return c.json({
     success: true,
     sessionId,
@@ -142,8 +159,8 @@ app.post("/api/pay/onetime", async (c) => {
       id: sessionId,
       type: "onetime",
       createdAt: now.toISOString(),
-      validFor: "5 minutes (single use)",
     },
+    purchase_saved: supabase && buyerWallet && productId ? true : false,
   });
 });
 
@@ -208,6 +225,58 @@ app.get("/api/sessions", (c) => {
     }));
 
   return c.json({ sessions: activeSessions });
+});
+
+// Free endpoint - get purchases for a wallet address
+app.get("/api/purchases/:walletAddress", async (c) => {
+  const walletAddress = c.req.param("walletAddress");
+  
+  if (!walletAddress) {
+    return c.json({ error: "Wallet address is required" }, 400);
+  }
+
+  if (!supabase) {
+    return c.json({ 
+      error: "Database not configured",
+      purchases: [],
+      count: 0 
+    }, 503);
+  }
+
+  try {
+    console.log(`🔍 Fetching purchases for wallet: ${walletAddress}`);
+    
+    const { data, error } = await supabase
+      .from('purchases')
+      .select('*')
+      .eq('buyer_wallet', walletAddress)
+      .order('purchase_time', { ascending: false });
+
+    if (error) {
+      console.error('❌ Failed to fetch purchases:', error);
+      return c.json({ 
+        error: "Failed to retrieve purchases",
+        purchases: [],
+        count: 0 
+      }, 500);
+    }
+
+    console.log(`✅ Found ${data?.length || 0} purchases`);
+    
+    return c.json({
+      success: true,
+      purchases: data || [],
+      count: data?.length || 0,
+    });
+
+  } catch (dbError) {
+    console.error('❌ Database error:', dbError);
+    return c.json({ 
+      error: "Database error",
+      purchases: [],
+      count: 0 
+    }, 500);
+  }
 });
 
 console.log(`

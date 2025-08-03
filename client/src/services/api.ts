@@ -71,10 +71,24 @@ async function post(url: string, data?: any): Promise<any> {
 
 // API endpoints
 export const api = {
-  purchaseOneTimeAccess: async () => {
+  purchaseOneTimeAccess: async (purchaseData?: {
+    buyer_wallet: string;
+    product_id: string;
+  }) => {
     console.log("⚡ Purchasing one-time access (costs $0.10)...");
-    const data = await post("/api/pay/onetime");
+    const data = await post("/api/pay/onetime", purchaseData);
     console.log("✅ One-time access granted:", data);
+    return data;
+  },
+  
+  // Get purchases for a specific wallet address
+  getPurchases: async (walletAddress: string) => {
+    console.log("🔍 Fetching purchases for wallet:", walletAddress);
+    // Use server-side endpoint running on port 3001
+    const serverUrl = process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3001';
+    const response = await fetch(`${serverUrl}/api/purchases/${walletAddress}`);
+    const data = await response.json();
+    console.log("✅ Purchases retrieved:", data);
     return data;
   },
   
@@ -87,9 +101,28 @@ export interface PaymentOption {
   network: string;
 }
 
+export interface Purchase {
+  purchase_id: string;
+  buyer_wallet: string;
+  product_id: string;
+  x402_tx_id: string | null;
+}
+
+export interface PurchaseResponse {
+  success: boolean;
+  purchase: Purchase;
+  message: string;
+}
+
+export interface PurchasesResponse {
+  success: boolean;
+  purchases: Purchase[];
+  count: number;
+}
+
 export interface Session {
   id: string;
-  type: "24hour" | "onetime";
+  type: "onetime";
   createdAt: string;
   expiresAt: string;
   validFor?: string;

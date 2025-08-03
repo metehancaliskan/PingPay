@@ -4,7 +4,7 @@ import React, { createContext, useContext, useState, useCallback } from 'react';
 import { useWallet } from './WalletContext';
 
 export interface Asset {
-  id: string;
+  product_id: string;  // Changed from id to product_id to match Supabase schema
   title: string;
   description: string;
   price: number;
@@ -50,20 +50,20 @@ export function AssetProvider({ children }: { children: React.ReactNode }) {
     
     setPurchasedAssets(prev => [...prev, purchasedAsset]);
     
-    // Store the asset content for access
-    const assetContent = `Digital content for ${asset.title}`;
+    // Store the asset content for access (now using file_url if available)
+    const content = asset.file_url || `Digital content for ${asset.title}`;
     setAssetContent(prev => ({
       ...prev,
-      [asset.id]: assetContent
+      [asset.product_id]: content  // Changed from asset.id to asset.product_id
     }));
   }, []);
 
   const isPurchased = useCallback((assetId: string) => {
-    return purchasedAssets.some(asset => asset.id === assetId);
+    return purchasedAssets.some(asset => asset.product_id === assetId);  // Changed from id to product_id
   }, [purchasedAssets]);
 
   const accessAsset = useCallback((assetId: string): string | null => {
-    const purchased = purchasedAssets.find(asset => asset.id === assetId);
+    const purchased = purchasedAssets.find(asset => asset.product_id === assetId);  // Changed from id to product_id
     if (!purchased) return null;
     
     // Return the stored content or file URL
