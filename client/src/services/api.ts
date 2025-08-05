@@ -81,6 +81,80 @@ export const api = {
     return data;
   },
   
+  // Create product listing (costs $0.10)
+  createProductListing: async (productData: {
+    title: string;
+    description: string;
+    price: number;
+    seller_wallet: string;
+    category: string;
+    file_url: string;
+    telegram_username: string;
+  }) => {
+    console.log("Buraya girdi");
+    console.log("⚡ Creating product listing (costs $0.10)...");
+    const data = await post("/api/pay/listing", productData);
+    console.log("✅ Product listing created:", data);
+    return data;
+  },
+  
+  // Purchase a product with dynamic pricing (new endpoint)
+  purchaseProduct: async (productId: string, purchaseData?: {
+    buyer_wallet: string;
+    pay_to?: string;
+  }) => {
+    console.log(`⚡ Purchasing product ${productId} with dynamic pricing...`);
+    console.log(`🔍 Product ID type: ${typeof productId}, value: "${productId}"`);
+    console.log("Purchase data: ", purchaseData);
+    
+    if (!productId || productId === 'undefined') {
+      throw new Error('Invalid product ID provided');
+    }
+    
+    const data = await post(`/api/pay/product/${productId}`, purchaseData);
+    console.log("✅ Product purchased successfully:", data);
+    return data;
+  },
+  
+  // Get all products (free endpoint)
+  getProducts: async (params?: {
+    category?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    console.log("🔍 Fetching products...");
+    let url = "/api/products";
+    
+    if (params) {
+      const searchParams = new URLSearchParams();
+      if (params.category) searchParams.append("category", params.category);
+      if (params.limit) searchParams.append("limit", params.limit.toString());
+      if (params.offset) searchParams.append("offset", params.offset.toString());
+      
+      if (searchParams.toString()) {
+        url += `?${searchParams.toString()}`;
+      }
+    }
+    
+    const data = await get(url);
+    console.log("✅ Products retrieved:", data);
+    return data;
+  },
+  
+  // Get product details (free endpoint)
+  getProductDetails: async (productId: string) => {
+    console.log(`🔍 Fetching product details for: ${productId}`);
+    console.log(`🔍 Product ID type: ${typeof productId}, value: "${productId}"`);
+    
+    if (!productId || productId === 'undefined') {
+      throw new Error('Invalid product ID provided');
+    }
+    
+    const data = await get(`/api/product/${productId}`);
+    console.log("✅ Product details retrieved:", data);
+    return data;
+  },
+  
   // Get purchases for a specific wallet address
   getPurchases: async (walletAddress: string) => {
     console.log("🔍 Fetching purchases for wallet:", walletAddress);
@@ -133,4 +207,74 @@ export interface SessionValidation {
   valid: boolean;
   error?: string;
   session?: Session;
+}
+
+export interface ProductListingData {
+  title: string;
+  description: string;
+  price: number;
+  seller_wallet: string;
+  category: string;
+  file_url: string;
+  telegram_username: string;
+}
+
+export interface ProductListingResponse {
+  success: boolean;
+  message: string;
+  product: {
+    id: string;
+    title: string;
+    price: number;
+    created_at: string;
+  };
+  listingId: string;
+}
+
+// New types for product purchase and browsing
+export interface Product {
+  product_id: string;
+  title: string;
+  description: string;
+  price: number;
+  category: string;
+  seller_wallet: string;
+  telegram_username: string;
+  file_url?: string;
+  created_at: string;
+}
+
+export interface ProductsResponse {
+  success: boolean;
+  products: Product[];
+  count: number;
+  pagination: {
+    limit: number;
+    offset: number;
+    hasMore: boolean;
+  };
+}
+
+export interface ProductDetailsResponse {
+  success: boolean;
+  product: Product;
+}
+
+export interface ProductPurchaseResponse {
+  success: boolean;
+  sessionId: string;
+  message: string;
+  product: Product;
+  access: {
+    id: string;
+    type: string;
+    createdAt: string;
+    expiresAt: string;
+  };
+  purchase_saved: boolean;
+  payment: {
+    price: string;
+    payTo: string;
+    network: string;
+  };
 } 

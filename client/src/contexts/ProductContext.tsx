@@ -13,7 +13,6 @@ export interface Asset {
   category: string;
   telegram_username: string;
   created_at?: string;
-  accessType: 'view' | 'download' | 'stream' | 'play';
 }
 
 export interface PurchasedAsset extends Asset {

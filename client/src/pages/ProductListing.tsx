@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useWallet } from '../contexts/WalletContext';
 import { createClient } from '../utils/supabase/client';
+import { api, type ProductListingData } from '../services/api';
 
 interface ProductForm {
   title: string;
@@ -256,28 +257,6 @@ Last error: ${altError.message}`);
     return publicUrl;
   };
 
-  const insertProduct = async (productData: {
-    title: string;
-    description: string;
-    price: number;
-    seller_wallet: string;
-    category: string;
-    file_url?: string;
-    telegram_username: string;
-  }) => {
-    const { data, error } = await supabase
-      .from('products')
-      .insert([productData])
-      .select()
-      .single();
-
-    if (error) {
-      throw new Error(`Database insert failed: ${error.message}`);
-    }
-
-    return data;
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -317,7 +296,7 @@ Last error: ${altError.message}`);
       setUploadProgress(50);
 
       // Prepare product data
-      const productData = {
+      const productData: ProductListingData = {
         title: formData.title,
         description: formData.description,
         price: parseFloat(formData.price),
@@ -329,12 +308,12 @@ Last error: ${altError.message}`);
 
       setUploadProgress(75);
 
-      // Insert product into database
-      const result = await insertProduct(productData);
+      // Call the payment endpoint to create the listing (costs $0.10)
+      const result = await api.createProductListing(productData);
 
       setUploadProgress(100);
 
-      alert(`Product "${formData.title}" listed successfully! Product ID: ${result.product_id}`);
+      alert(`Product "${formData.title}" listed successfully! Product ID: ${result.product.id}`);
       
       // Reset form
       setFormData({

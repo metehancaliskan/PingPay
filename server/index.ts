@@ -4,8 +4,18 @@ import { serve } from "@hono/node-server";
 import { cors } from "hono/cors";
 import { paymentMiddleware, Network } from "x402-hono";
 import { v4 as uuidv4 } from "uuid";
-import { facilitator } from "@coinbase/x402";
+import { createFacilitatorConfig, facilitator } from "@coinbase/x402";
 import { createClient } from "@supabase/supabase-js";
+import { exact } from "x402/schemes";
+import {
+  PaymentPayload,
+  PaymentRequirements,
+  Price,
+  Resource,
+  settleResponseHeader,
+} from "x402/types";
+import { useFacilitator } from "x402/verify";
+import { processPriceToAtomicAmount, findMatchingPaymentRequirements } from "x402/shared";
 
 config();
 
@@ -20,14 +30,18 @@ if (!supabase) {
   console.warn("⚠️  Supabase not configured - purchase saving will be disabled");
 }
 
-const payTo = process.env.ADDRESS as `0x${string}`;
-const network = (process.env.NETWORK as Network) || "base";
+const defaultPayTo = process.env.ADDRESS as `0x${string}`;
+const network = "base"; // Using Base mainnet
 const port = parseInt(process.env.PORT || "3001");
+const x402Version = 1;
 
-if (!payTo) {
+if (!defaultPayTo) {
   console.error("❌ Please set your wallet ADDRESS in the .env file");
   process.exit(1);
 }
+
+// Initialize payment verification
+const { verify, settle } = useFacilitator( facilitator );
 
 const app = new Hono();
 
@@ -48,13 +62,115 @@ interface Session {
 
 const sessions = new Map<string, Session>();
 
-// Configure x402 payment middleware with two payment options
+/**
+ * Creates payment requirements for a given price and network
+ *
+ * @param price - The price to be paid for the resource
+ * @param network - The blockchain network to use for payment
+ * @param resource - The resource being accessed
+ * @param payTo - The wallet address to receive payment
+ * @param description - Optional description of the payment
+ * @returns An array of payment requirements
+ */
+function createExactPaymentRequirements(
+  price: Price,
+  network: Network,
+  resource: Resource,
+  payTo: `0x${string}`,
+  description = "",
+): PaymentRequirements {
+  console.log("Network: ", network);
+  const atomicAmountForAsset = processPriceToAtomicAmount(price, network);
+  if ("error" in atomicAmountForAsset) {
+    throw new Error(atomicAmountForAsset.error);
+  }
+  console.log("Atomic amount for asset: ", atomicAmountForAsset);
+  const { maxAmountRequired, asset } = atomicAmountForAsset;
+  console.log("Max amount required: ", (Number(maxAmountRequired)).toString());
+
+
+
+  return {
+    scheme: "exact",
+    network,
+    maxAmountRequired: (Number(maxAmountRequired)).toString(),
+    resource,
+    description,
+    mimeType: "",
+    payTo: payTo,
+    maxTimeoutSeconds: 60,
+    asset: asset.address,
+    outputSchema: undefined,
+    extra: {
+      name: asset.eip712.name,
+      version: asset.eip712.version,
+    },
+  };
+}
+
+/**
+ * Verifies a payment and handles the response for Hono
+ *
+ * @param c - The Hono context object
+ * @param paymentRequirements - The payment requirements to verify against
+ * @returns A promise that resolves to null if payment is valid, Response object if invalid
+ */
+async function verifyPayment(
+  c: any,
+  paymentRequirements: PaymentRequirements[],
+): Promise<any> {
+  const payment = c.req.header("X-PAYMENT");
+  if (!payment) {
+    return c.json({
+      x402Version,
+      error: "X-PAYMENT header is required",
+      accepts: paymentRequirements,
+    }, 402);
+  }
+
+  let decodedPayment: PaymentPayload;
+  try {
+    decodedPayment = exact.evm.decodePayment(payment);
+    decodedPayment.x402Version = x402Version;
+  } catch (error) {
+    return c.json({
+      x402Version,
+      error: error || "Invalid or malformed payment header",
+      accepts: paymentRequirements,
+    }, 402);
+  }
+
+  try {
+    const selectedPaymentRequirement =
+      findMatchingPaymentRequirements(paymentRequirements, decodedPayment) ||
+      paymentRequirements[0];
+    const response = await verify(decodedPayment, selectedPaymentRequirement);
+    if (!response.isValid) {
+      return c.json({
+        x402Version,
+        error: response.invalidReason,
+        accepts: paymentRequirements,
+        payer: response.payer,
+      }, 402);
+    }
+  } catch (error) {
+    return c.json({
+      x402Version,
+      error,
+      accepts: paymentRequirements,
+    }, 402);
+  }
+
+  return null; // Payment is valid
+}
+
+// Configure x402 payment middleware for product listing
 app.use(
   paymentMiddleware(
-    payTo,
+    defaultPayTo,
     {
-      // One-time access/payment
-      "/api/pay/onetime": {
+      // Product listing payment
+      "/api/pay/listing": {
         price: "$0.10",
         network,
       },
@@ -63,57 +179,59 @@ app.use(
   ),
 );
 
-// Free endpoint - health check
-app.get("/api/health", (c) => {
-  return c.json({
-    status: "ok",
-    message: "Server is running",
-    config: {
-      network,
-      payTo,
-      facilitator,
-    },
-  });
-});
-
-// Free endpoint - get payment options
-app.get("/api/payment-options", (c) => {
-  return c.json({
-    options: [
-      {
-        name: "24-Hour Access",
-        endpoint: "/api/pay/session",
-        price: "$1.00",
-        description: "Get a session ID for 24 hours of unlimited access",
-      },
-      {
-        name: "One-Time Access",
-        endpoint: "/api/pay/onetime",
-        price: "$0.10",
-        description: "Single use payment for immediate access",
-      },
-    ],
-  });
-});
 
 
-// Paid endpoint - one-time access/payment ($0.10)
+// Note: One-time payment is handled dynamically in the endpoint
+
+
+// Paid endpoint - one-time access/payment (dynamic pricing and payTo)
 app.post("/api/pay/onetime", async (c) => {
-  const sessionId = uuidv4();
-  const now = new Date();
-  
-  // Parse request body to get purchase information
+  // Parse request body to get dynamic payment and purchase information
   let buyerWallet = null;
   let productId = null;
+  let price = "$0.10"; // Default price
+  let payTo = defaultPayTo; // Default payTo address
   
   try {
     const body = await c.req.json();
     buyerWallet = body.buyer_wallet;
     productId = body.product_id;
-    console.log('🔍 Purchase data received:', { buyerWallet, productId });
+    
+    // Allow dynamic price and payTo from request
+    if (body.price) {
+      price = body.price;
+    }
+    if (body.pay_to) {
+      payTo = body.pay_to as `0x${string}`;
+    }
+
+    console.log("Buraya girdi 3");
+    
+    console.log('🔍 Payment data received:', { buyerWallet, productId, price, payTo });
   } catch (error) {
-    console.log('📝 No purchase data provided, proceeding with payment only');
+    console.log('📝 Using default payment parameters');
   }
+
+  // Create dynamic payment requirements
+  const resource = `${c.req.url}` as Resource;
+  const paymentRequirements = [
+    createExactPaymentRequirements(
+      price,
+      network,
+      resource,
+      payTo,
+      "One-time access payment"
+    ),
+  ];
+
+  // Verify payment manually instead of using middleware
+  const paymentError = await verifyPayment(c, paymentRequirements);
+  if (paymentError !== null) {
+    return paymentError; // Return the error response from verifyPayment
+  }
+
+  const sessionId = uuidv4();
+  const now = new Date();
   
   const session: Session = {
     id: sessionId,
@@ -151,6 +269,19 @@ app.post("/api/pay/onetime", async (c) => {
     }
   }
 
+  // Process payment settlement
+  try {
+    const payment = c.req.header("X-PAYMENT");
+    const decodedPayment = exact.evm.decodePayment(payment!);
+    const settleResponse = await settle(decodedPayment, paymentRequirements[0]);
+    const responseHeader = settleResponseHeader(settleResponse);
+    c.header("X-PAYMENT-RESPONSE", responseHeader);
+    console.log("✅ Payment settled successfully");
+  } catch (error) {
+    console.error("❌ Payment settlement failed:", error);
+    // Continue with success response even if settlement fails (can be retried)
+  }
+
   return c.json({
     success: true,
     sessionId,
@@ -161,7 +292,281 @@ app.post("/api/pay/onetime", async (c) => {
       createdAt: now.toISOString(),
     },
     purchase_saved: supabase && buyerWallet && productId ? true : false,
+    payment: {
+      price,
+      payTo,
+      network,
+    },
   });
+});
+
+// Paid endpoint - product listing ($0.10)
+app.post("/api/pay/listing", async (c) => {
+  try {
+    // Parse request body to get product information
+    const body = await c.req.json();
+    const {
+      title,
+      description,
+      price,
+      seller_wallet,
+      category,
+      file_url,
+      telegram_username
+    } = body;
+
+    // Validate required fields
+    if (!title || !description || !price || !seller_wallet || !category || !file_url || !telegram_username) {
+      return c.json({
+        success: false,
+        error: "Missing required fields. All fields (title, description, price, seller_wallet, category, file_url, telegram_username) are required."
+      }, 400);
+    }
+
+    // Validate price is a number
+    const priceNum = parseFloat(price);
+    if (isNaN(priceNum) || priceNum < 0) {
+      return c.json({
+        success: false,
+        error: "Price must be a valid positive number"
+      }, 400);
+    }
+
+    // Validate Telegram username format
+    if (!telegram_username.match(/^@?[a-zA-Z0-9_]{5,32}$/)) {
+      return c.json({
+        success: false,
+        error: "Invalid Telegram username format"
+      }, 400);
+    }
+
+    // Save product to Supabase if configured
+    if (!supabase) {
+      return c.json({
+        success: false,
+        error: "Database not configured"
+      }, 503);
+    }
+
+    console.log('💾 Saving product to database...');
+    
+    const { data, error } = await supabase
+      .from('products')
+      .insert({
+        title,
+        description,
+        price: priceNum,
+        seller_wallet,
+        category,
+        file_url,
+        telegram_username: telegram_username.startsWith('@') ? telegram_username : `@${telegram_username}`
+      })
+      .select()
+      .single();
+
+    if (error) {
+      console.error('❌ Failed to save product to database:', error);
+      return c.json({
+        success: false,
+        error: "Failed to save product to database",
+        details: error.message
+      }, 500);
+    }
+
+    console.log('✅ Product saved to database:', data);
+
+    return c.json({
+      success: true,
+      message: "Product listed successfully!",
+      product: {
+        id: data.product_id,
+        title: data.title,
+        price: data.price,
+        created_at: data.created_at
+      },
+      listingId: uuidv4() // Generate a listing session ID for tracking
+    });
+
+  } catch (error) {
+    console.error('❌ Product listing error:', error);
+    return c.json({
+      success: false,
+      error: "Internal server error",
+      details: error instanceof Error ? error.message : 'Unknown error'
+    }, 500);
+  }
+});
+
+// New endpoint - Purchase product with dynamic pricing based on Supabase product data
+app.post("/api/pay/product/:productId", async (c) => {
+  try {
+    const productId = c.req.param("productId");
+    
+    if (!productId) {
+      return c.json({
+        success: false,
+        error: "Product ID is required"
+      }, 400);
+    }
+
+    // Check if Supabase is configured
+    if (!supabase) {
+      return c.json({
+        success: false,
+        error: "Database not configured"
+      }, 503);
+    }
+
+    console.log(`🔍 Fetching product ${productId} for payment...`);
+    
+    // Fetch product from Supabase
+    const { data: product, error: fetchError } = await supabase
+      .from('products')
+      .select('*')
+      .eq('product_id', productId)
+      .single();
+
+    if (fetchError || !product) {
+      console.error('❌ Product not found:', fetchError);
+      return c.json({
+        success: false,
+        error: "Product not found"
+      }, 404);
+    }
+
+    console.log(`📦 Product found: ${product.title} - $${product.price}`);
+
+    // Parse request body to get buyer information and optional custom payTo
+    let buyerWallet = null;
+    let payTo = defaultPayTo; // Default payTo address
+    
+    try {
+      const body = await c.req.json();
+      buyerWallet = body.buyer_wallet;
+      
+      // Allow custom payTo address (e.g., seller's wallet)
+      if (body.pay_to) {
+        payTo = body.pay_to as `0x${string}`;
+      } else if (product.seller_wallet) {
+        // Use seller's wallet as default payTo for product purchases
+        payTo = product.seller_wallet as `0x${string}`;
+      }
+      
+      console.log('💰 Payment setup:', { buyerWallet, payTo, productPrice: product.price });
+    } catch (error) {
+      console.log('📝 No additional payment data provided');
+    }
+
+    // Create dynamic payment requirements using product price
+    const resource = `${c.req.url}` as Resource;
+    const productPrice = `$${product.price}`; // Convert to string format expected by x402
+    
+    const paymentRequirements = [
+      createExactPaymentRequirements(
+        productPrice,
+        network,
+        resource,
+        payTo,
+        `Purchase: ${product.title}`
+      ),
+    ];
+
+    // Verify payment manually
+    const paymentError = await verifyPayment(c, paymentRequirements);
+    if (paymentError !== null) {
+      return paymentError; // Return the error response from verifyPayment
+    }
+
+    // Create session for product access
+    const sessionId = uuidv4();
+    const now = new Date();
+    
+    const session: Session = {
+      id: sessionId,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000), // 24 hours access for product purchases
+      type: "onetime",
+      used: false,
+    };
+
+    sessions.set(sessionId, session);
+
+    // Save purchase to Supabase if buyer wallet is provided
+    if (buyerWallet) {
+      try {
+        console.log('💾 Saving purchase to Supabase database...');
+        const { data: purchaseData, error: purchaseError } = await supabase
+          .from('purchases')
+          .insert({
+            buyer_wallet: buyerWallet,
+            product_id: productId,
+            x402_tx_id: null, // Will be updated when you have actual transaction IDs
+          })
+          .select()
+          .single();
+
+        if (purchaseError) {
+          console.error('❌ Failed to save purchase to database:', purchaseError);
+          // Don't fail the payment, just log the error
+        } else {
+          console.log('✅ Purchase saved to database:', purchaseData);
+        }
+      } catch (dbError) {
+        console.error('❌ Database error:', dbError);
+        // Continue with payment success even if database save fails
+      }
+    }
+
+    // Process payment settlement
+    try {
+      const payment = c.req.header("X-PAYMENT");
+      const decodedPayment = exact.evm.decodePayment(payment!);
+      const settleResponse = await settle(decodedPayment, paymentRequirements[0]);
+      const responseHeader = settleResponseHeader(settleResponse);
+      c.header("X-PAYMENT-RESPONSE", responseHeader);
+      console.log("✅ Product payment settled successfully");
+    } catch (error) {
+      console.error("❌ Payment settlement failed:", error);
+      // Continue with success response even if settlement fails (can be retried)
+    }
+
+    // Return success with product access details
+    return c.json({
+      success: true,
+      sessionId,
+      message: `Successfully purchased: ${product.title}`,
+      product: {
+        product_id: product.product_id,
+        title: product.title,
+        description: product.description,
+        price: product.price,
+        category: product.category,
+        file_url: product.file_url,
+        telegram_username: product.telegram_username,
+        seller_wallet: product.seller_wallet,
+      },
+      access: {
+        id: sessionId,
+        type: "onetime",
+        createdAt: now.toISOString(),
+        expiresAt: session.expiresAt.toISOString(),
+      },
+      purchase_saved: buyerWallet ? true : false,
+      payment: {
+        price: productPrice,
+        payTo,
+        network,
+      },
+    });
+
+  } catch (error) {
+    console.error('❌ Product purchase error:', error);
+    return c.json({
+      success: false,
+      error: "Internal server error",
+      details: error instanceof Error ? error.message : 'Unknown error'
+    }, 500);
+  }
 });
 
 // Free endpoint - validate session
@@ -227,6 +632,133 @@ app.get("/api/sessions", (c) => {
   return c.json({ sessions: activeSessions });
 });
 
+// Free endpoint - list all products (for marketplace browsing)
+app.get("/api/products", async (c) => {
+  try {
+    if (!supabase) {
+      return c.json({
+        success: false,
+        error: "Database not configured",
+        products: []
+      }, 503);
+    }
+
+    // Get query parameters for filtering/pagination
+    const category = c.req.query("category");
+    const limit = parseInt(c.req.query("limit") || "50");
+    const offset = parseInt(c.req.query("offset") || "0");
+
+    console.log(`🔍 Fetching products - category: ${category || 'all'}, limit: ${limit}, offset: ${offset}`);
+    
+    let query = supabase
+      .from('products')
+      .select('product_id, title, description, price, category, seller_wallet, telegram_username, created_at')
+      .order('created_at', { ascending: false })
+      .range(offset, offset + limit - 1);
+
+    // Apply category filter if provided
+    if (category) {
+      query = query.eq('category', category);
+    }
+
+    const { data: products, error } = await query;
+
+    if (error) {
+      console.error('❌ Failed to fetch products:', error);
+      return c.json({
+        success: false,
+        error: "Failed to retrieve products",
+        products: []
+      }, 500);
+    }
+
+    console.log(`✅ Found ${products?.length || 0} products`);
+    
+    return c.json({
+      success: true,
+      products: products || [],
+      count: products?.length || 0,
+      pagination: {
+        limit,
+        offset,
+        hasMore: products?.length === limit
+      }
+    });
+
+  } catch (error) {
+    console.error('❌ Error fetching products:', error);
+    return c.json({
+      success: false,
+      error: "Internal server error",
+      products: [],
+      details: error instanceof Error ? error.message : 'Unknown error'
+    }, 500);
+  }
+});
+
+// Free endpoint - get product details by ID (for browsing)
+app.get("/api/product/:productId", async (c) => {
+  try {
+    const productId = c.req.param("productId");
+    
+    if (!productId) {
+      return c.json({
+        success: false,
+        error: "Product ID is required"
+      }, 400);
+    }
+
+    if (!supabase) {
+      return c.json({
+        success: false,
+        error: "Database not configured"
+      }, 503);
+    }
+
+    console.log(`🔍 Fetching product details for: ${productId}`);
+    
+    const { data: product, error } = await supabase
+      .from('products')
+      .select('product_id, title, description, price, category, seller_wallet, telegram_username, created_at')
+      .eq('product_id', productId)
+      .single();
+
+    if (error || !product) {
+      console.error('❌ Product not found:', error);
+      return c.json({
+        success: false,
+        error: "Product not found"
+      }, 404);
+    }
+
+
+
+    console.log(`✅ Product details retrieved: ${product.title}`);
+    
+    return c.json({
+      success: true,
+      product: {
+        product_id: product.product_id,
+        title: product.title,
+        description: product.description,
+        price: product.price,
+        category: product.category,
+        seller_wallet: product.seller_wallet,
+        telegram_username: product.telegram_username,
+        created_at: product.created_at,
+      },
+    });
+
+  } catch (error) {
+    console.error('❌ Error fetching product details:', error);
+    return c.json({
+      success: false,
+      error: "Internal server error",
+      details: error instanceof Error ? error.message : 'Unknown error'
+    }, 500);
+  }
+});
+
 // Free endpoint - get purchases for a wallet address
 app.get("/api/purchases/:walletAddress", async (c) => {
   const walletAddress = c.req.param("walletAddress");
@@ -282,13 +814,14 @@ app.get("/api/purchases/:walletAddress", async (c) => {
 console.log(`
 🚀 x402 Payment Template Server
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-💰 Accepting payments to: ${payTo}
+💰 Default payment address: ${defaultPayTo}
 🔗 Network: ${network}
 🌐 Port: ${port}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 📋 Payment Options:
-   - 24-Hour Session: $1.00
-   - One-Time Access: $0.10
+   - One-Time Access: Dynamic pricing
+   - Product Listing: $0.10
+   - Product Purchase: Dynamic pricing (from Supabase)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 🛠️  This is a template! Customize it for your app.
 📚 Learn more: https://x402.org
