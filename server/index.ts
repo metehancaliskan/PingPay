@@ -171,7 +171,7 @@ app.use(
     {
       // Product listing payment
       "/api/pay/listing": {
-        price: "$0.10",
+        price: "$0.1",
         network,
       },
     },
