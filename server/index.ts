@@ -85,25 +85,35 @@ function createExactPaymentRequirements(
     throw new Error(atomicAmountForAsset.error);
   }
   console.log("Atomic amount for asset: ", atomicAmountForAsset);
-  const { maxAmountRequired, asset } = atomicAmountForAsset;
-  console.log("Max amount required: ", (Number(maxAmountRequired)).toString());
+  const maxAmountRequiredAny = (atomicAmountForAsset as any).maxAmountRequired;
+  const assetAny = (atomicAmountForAsset as any).asset;
+  const maxAmountRequiredStr = String(maxAmountRequiredAny);
+  // Add a small buffer (5%) to the max to accommodate client rounding/fees
+  let bufferedMaxStr = maxAmountRequiredStr;
+  try {
+    const base = BigInt(maxAmountRequiredStr);
+    const buffered = (base * 105n + 99n) / 100n; // ceil(1.05x)
+    bufferedMaxStr = buffered.toString();
+  } catch {}
+  console.log("Max amount required (raw): ", maxAmountRequiredStr, "| with buffer:", bufferedMaxStr);
 
 
 
   return {
     scheme: "exact",
     network,
-    maxAmountRequired: (Number(maxAmountRequired)).toString(),
+    // Preserve full precision and allow a small buffer to avoid client overshoot
+    maxAmountRequired: bufferedMaxStr,
     resource,
     description,
     mimeType: "",
     payTo: payTo,
     maxTimeoutSeconds: 60,
-    asset: asset.address,
+    asset: assetAny.address,
     outputSchema: undefined,
     extra: {
-      name: asset.eip712.name,
-      version: asset.eip712.version,
+      name: assetAny.eip712.name,
+      version: assetAny.eip712.version,
     },
   };
 }
@@ -132,6 +142,20 @@ async function verifyPayment(
   try {
     decodedPayment = exact.evm.decodePayment(payment);
     decodedPayment.x402Version = x402Version;
+    // Debug amounts to diagnose mismatches
+    try {
+      const requirement = paymentRequirements[0] as any;
+      const authValue = (decodedPayment as any)?.payload?.authorization?.value;
+      console.log(
+        "🔎 Payment vs requirement:",
+        {
+          authorizationValue: authValue,
+          maxAmountRequired: String(requirement?.maxAmountRequired ?? "n/a"),
+          asset: requirement?.asset,
+          network: requirement?.network,
+        },
+      );
+    } catch {}
   } catch (error) {
     return c.json({
       x402Version,
