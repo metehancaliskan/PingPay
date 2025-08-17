@@ -65,7 +65,7 @@ export function Header() {
     <header className="header">
       <div className="header-content">
         <div className="logo">
-          <h1>PingPay</h1>
+          <img src="/pingpay-logo.png" alt="PingPay" />
         </div>
         
         <nav className="navigation">

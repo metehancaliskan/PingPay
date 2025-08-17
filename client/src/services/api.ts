@@ -13,9 +13,20 @@ export function updateApiClient(wallet: WalletClient | null) {
   
   if (wallet && wallet.account) {
     try {
-      // Create fetch function with x402 payment interceptor
-      fetchWithPay = wrapFetchWithPayment(fetch, wallet as any);
-      console.log("💳 API client updated with wallet:", wallet.account.address);
+      // Configure higher payment caps for large purchases
+      const maxUsd = Number(process.env.NEXT_PUBLIC_X402_MAX_USD || "5000");
+      // Create fetch function with x402 payment interceptor and explicit limits
+      fetchWithPay = wrapFetchWithPayment(
+        fetch,
+        wallet as any,
+        ({ limits: { maxUsdPerPayment: maxUsd, maxUsdPerAuthorization: maxUsd } } as any)
+      );
+      console.log(
+        "💳 API client updated with wallet:",
+        wallet.account.address,
+        "| max USD per payment:",
+        maxUsd
+      );
     } catch (error) {
       console.error("❌ Failed to create payment interceptor:", error);
       fetchWithPay = fetch; // Fallback to regular fetch
