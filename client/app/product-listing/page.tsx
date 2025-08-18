@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useWallet } from '@/contexts/WalletContext';
 import { updateApiClient } from '@/services/api';
 import { Header } from '@/components/Header';
-import { AssetListing } from '@/pages/ProductListing';
+import AssetListing from '@/views/ProductListing';
 
 export default function AssetListingPage() {
   const { walletClient } = useWallet();

@@ -3,10 +3,10 @@ import { createClient as createSupabaseClient } from '@/utils/supabase/server';
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { productId: string } }
+  context: { params: Promise<{ productId: string }> }
 ) {
   try {
-    const productId = params?.productId;
+    const { productId } = await context.params;
     if (!productId) {
       return NextResponse.json({ success: false, error: 'Product ID is required' }, { status: 400 });
     }

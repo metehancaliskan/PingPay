@@ -1,88 +1,37 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useWallet } from '../contexts/WalletContext';
-import { useAssets } from '../contexts/ProductContext';
-import { AssetAccessModal } from '../components/ProductAccessModal';
-import { api, type Purchase } from '../services/api';
+import { useWallet } from '@/contexts/WalletContext';
+import { useAssets } from '@/contexts/ProductContext';
+import { AssetAccessModal } from '@/components/ProductAccessModal';
+import { api, type Purchase } from '@/services/api';
 
-interface Transaction {
-  id: string;
-  type: 'purchase' | 'access';
-  asset: string;
-  amount: string;
-  date: string;
-}
-
-export function Profile() {
+export default function Profile() {
   const { isConnected, address } = useWallet();
   const { purchasedAssets, accessAsset } = useAssets();
-  const [activeTab, setActiveTab] = useState('assets');
-  const [selectedTimeframe, setSelectedTimeframe] = useState('all');
   const [accessingAsset, setAccessingAsset] = useState<any>(null);
   const [dbPurchases, setDbPurchases] = useState<Purchase[]>([]);
   const [loadingPurchases, setLoadingPurchases] = useState(false);
 
-  // Fetch purchase history from database
   useEffect(() => {
     const fetchPurchaseHistory = async () => {
       if (!address || !isConnected) return;
-      
       setLoadingPurchases(true);
       try {
         const response = await api.getPurchases(address);
-        if (response.success) {
-          setDbPurchases(response.purchases);
-          console.log(`📄 Loaded ${response.purchases.length} purchases from database`);
-        }
-      } catch (error) {
-        console.error('Failed to fetch purchase history:', error);
-      } finally {
-        setLoadingPurchases(false);
-      }
+        if (response.success) setDbPurchases(response.purchases);
+      } catch {}
+      setLoadingPurchases(false);
     };
-
     fetchPurchaseHistory();
   }, [address, isConnected]);
 
   const handleAccessAsset = (asset: any) => {
-    const purchasedAsset = accessAsset(asset.id);
-    if (purchasedAsset) {
-      setAccessingAsset(asset);
-    }
+    const purchasedAsset = accessAsset(asset.product_id);
+    if (purchasedAsset) setAccessingAsset(asset);
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'completed': return '#4CAF50';
-      case 'pending': return '#FF9800';
-      case 'failed': return '#F44336';
-      default: return '#666';
-    }
-  };
-
-  const getTypeIcon = (type: string) => {
-    switch (type) {
-      case 'purchase': return '🛒';
-      case 'sale': return '💰';
-      case 'listing': return '📝';
-      default: return '📄';
-    }
-  };
-
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString();
-  };
-
-  const getAccessButtonText = (accessType: string) => {
-    switch (accessType) {
-      case 'view': return '👁️ View';
-      case 'download': return '⬇️ Download';
-      case 'stream': return '▶️ Play';
-      case 'play': return '🎮 Use';
-      default: return '🔓 Access';
-    }
-  };
+  const formatDate = (dateString: string) => new Date(dateString).toLocaleDateString();
 
   if (!isConnected) {
     return (
@@ -106,9 +55,6 @@ export function Profile() {
       </div>
 
       <div className="profile-content">
-
-
-        {/* My Assets */}
         <div className="profile-section">
           <h3>My Digital Products</h3>
           {purchasedAssets.length > 0 ? (
@@ -121,22 +67,13 @@ export function Profile() {
                       <span className="category-tag">{asset.category}</span>
                     </div>
                   </div>
-                  
                   <div className="asset-meta">
                     <div className="purchase-info">
-                      <span className="purchase-date">
-                        Purchased: {formatDate(asset.purchaseDate)}
-                      </span>
-                      <span className="access-count">
-                        Accessed: {asset.accessCount} times
-                      </span>
+                      <span className="purchase-date">Purchased: {formatDate(asset.purchaseDate)}</span>
+                      <span className="access-count">Accessed: {asset.accessCount} times</span>
                     </div>
-                    
-                    <button 
-                      className="access-asset-btn"
-                      onClick={() => handleAccessAsset(asset)}
-                    >
-                      {getAccessButtonText(asset.accessType)}
+                    <button className="access-asset-btn" onClick={() => handleAccessAsset(asset)}>
+                      {asset.file_url ? '⬇️ Download' : '🔓 Access'}
                     </button>
                   </div>
                 </div>
@@ -150,7 +87,6 @@ export function Profile() {
           )}
         </div>
 
-        {/* Active Sessions */}
         <div className="profile-section">
           <h3>📄 Purchase History</h3>
           {loadingPurchases ? (
@@ -163,11 +99,9 @@ export function Profile() {
                     <span className="session-type">Purchase</span>
                     <span className="session-id">Product ID: {purchase.product_id}</span>
                     <span className="session-date">
-                      {formatDate(purchase.purchase_timestamp)}
+                      {formatDate(((purchase as any).purchase_timestamp ?? (purchase as any).purchase_time ?? (purchase as any).created_at ?? new Date().toISOString()))}
                     </span>
-                    {purchase.x402_tx_id && (
-                      <span className="transaction-id">TX: {purchase.x402_tx_id}</span>
-                    )}
+                    {purchase.x402_tx_id && <span className="transaction-id">TX: {purchase.x402_tx_id}</span>}
                   </div>
                 </div>
               ))}
@@ -178,13 +112,7 @@ export function Profile() {
         </div>
       </div>
 
-      {/* Asset Access Modal */}
-      {accessingAsset && (
-        <AssetAccessModal
-          asset={accessingAsset}
-          onClose={() => setAccessingAsset(null)}
-        />
-      )}
+      {accessingAsset && <AssetAccessModal asset={accessingAsset} onClose={() => setAccessingAsset(null)} />}
     </div>
   );
-} 
+}

@@ -3,10 +3,10 @@ import { createClient as createSupabaseClient } from '@/utils/supabase/server';
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { walletAddress: string } }
+  context: { params: Promise<{ walletAddress: string }> }
 ) {
   try {
-    const walletAddress = params?.walletAddress;
+    const { walletAddress } = await context.params;
     if (!walletAddress) {
       return NextResponse.json({ error: 'Wallet address is required', purchases: [], count: 0 }, { status: 400 });
     }
