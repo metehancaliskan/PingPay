@@ -1,7 +1,6 @@
 import type { WalletClient } from "viem";
 import { wrapFetchWithPayment } from "x402-fetch";
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3001";
+import { facilitator } from "@coinbase/x402";
 
 // Global wallet client and wrapped fetch function
 let walletClient: WalletClient | null = null;
@@ -14,12 +13,12 @@ export function updateApiClient(wallet: WalletClient | null) {
   if (wallet && wallet.account) {
     try {
       // Configure higher payment caps for large purchases
-      const maxUsd = Number(process.env.NEXT_PUBLIC_X402_MAX_USD || "5000");
+      const maxUsd = Number(process.env.NEXT_PUBLIC_X402_MAX_USD || "50000000");
       // Create fetch function with x402 payment interceptor and explicit limits
       fetchWithPay = wrapFetchWithPayment(
         fetch,
         wallet as any,
-        ({ limits: { maxUsdPerPayment: maxUsd, maxUsdPerAuthorization: maxUsd } } as any)
+        ({ facilitator, limits: { maxUsdPerPayment: maxUsd, maxUsdPerAuthorization: maxUsd } } as any)
       );
       console.log(
         "💳 API client updated with wallet:",
@@ -40,7 +39,7 @@ export function updateApiClient(wallet: WalletClient | null) {
 
 // Helper function for GET requests
 async function get(url: string): Promise<any> {
-  const fullUrl = url.startsWith('http') ? url : `${API_BASE_URL}${url}`;
+  const fullUrl = url.startsWith('http') ? url : (url.startsWith('/') ? url : `/${url}`);
   
   const response = await fetchWithPay(fullUrl, {
     method: 'GET',
@@ -58,7 +57,7 @@ async function get(url: string): Promise<any> {
 
 // Helper function for POST requests
 async function post(url: string, data?: any): Promise<any> {
-  const fullUrl = url.startsWith('http') ? url : `${API_BASE_URL}${url}`;
+  const fullUrl = url.startsWith('http') ? url : (url.startsWith('/') ? url : `/${url}`);
   
   const options: RequestInit = {
     method: 'POST',
@@ -82,16 +81,6 @@ async function post(url: string, data?: any): Promise<any> {
 
 // API endpoints
 export const api = {
-  purchaseOneTimeAccess: async (purchaseData?: {
-    buyer_wallet: string;
-    product_id: string;
-  }) => {
-    console.log("⚡ Purchasing one-time access (costs $0.10)...");
-    const data = await post("/api/pay/onetime", purchaseData);
-    console.log("✅ One-time access granted:", data);
-    return data;
-  },
-  
   // Create product listing (costs $0.10)
   createProductListing: async (productData: {
     title: string;
@@ -166,13 +155,21 @@ export const api = {
     return data;
   },
   
+  // Get signed download URL for a product file
+  getProductDownloadUrl: async (productId: string) => {
+    console.log("🔍 Fetching download URL for product:", productId);
+    if (!productId || productId === 'undefined') {
+      throw new Error('Invalid product ID provided');
+    }
+    const data = await get(`/api/product/${productId}/download`);
+    console.log("✅ Download URL response:", data);
+    return data;
+  },
+  
   // Get purchases for a specific wallet address
   getPurchases: async (walletAddress: string) => {
     console.log("🔍 Fetching purchases for wallet:", walletAddress);
-    // Use server-side endpoint running on port 3001
-    const serverUrl = process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3001';
-    const response = await fetch(`${serverUrl}/api/purchases/${walletAddress}`);
-    const data = await response.json();
+    const data = await get(`/api/purchases/${walletAddress}`);
     console.log("✅ Purchases retrieved:", data);
     return data;
   },

@@ -106,24 +106,7 @@ export function Profile() {
       </div>
 
       <div className="profile-content">
-        {/* Wallet Info */}
-        <div className="profile-section">
-          <h3>Wallet Information</h3>
-          <div className="wallet-info">
-            <div className="info-item">
-              <label>Address:</label>
-              <span className="wallet-address">{address}</span>
-            </div>
-            <div className="info-item">
-              <label>Status:</label>
-              <span className="status-connected">✅ Connected</span>
-            </div>
-            <div className="info-item">
-              <label>Network:</label>
-              <span>Base Mainnet</span>
-            </div>
-          </div>
-        </div>
+
 
         {/* My Assets */}
         <div className="profile-section">

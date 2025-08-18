@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAssets, type Asset } from '../contexts/ProductContext';
+import { api } from '@/services/api';
 
 interface AssetAccessModalProps {
   asset: Asset;
@@ -26,22 +27,35 @@ export function AssetAccessModal({ asset, onClose }: AssetAccessModalProps) {
     loadContent();
   }, [asset.product_id, getAssetContent]);  // Changed from asset.id
 
-  const handleDownload = () => {
-    if (!asset.file_url && !content) return;
-    
-    // If we have a file_url from Supabase, download directly
+  const handleDownload = async () => {
+    // Prefer server-generated signed URL from Supabase
+    try {
+      const resp = await api.getProductDownloadUrl(asset.product_id);
+      if (resp?.success && resp.url) {
+        const a = document.createElement('a');
+        a.href = resp.url;
+        a.download = `${asset.title}`;
+        a.target = '_blank';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        return;
+      }
+    } catch (e) {
+      // Fall through to client-side fallback
+    }
+
     if (asset.file_url) {
       const a = document.createElement('a');
       a.href = asset.file_url;
       a.download = `${asset.title}`;
-      a.target = '_blank';  // Open in new tab for external URLs
+      a.target = '_blank';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       return;
     }
-    
-    // Fallback: create blob from content
+
     if (content) {
       const blob = new Blob([content], { type: 'text/plain' });
       const url = URL.createObjectURL(blob);
@@ -117,57 +131,32 @@ export function AssetAccessModal({ asset, onClose }: AssetAccessModalProps) {
     }
 
     // Fallback content rendering for text content
-    switch (asset.accessType) {
-      case 'view':
-        if (content && content.startsWith('http')) {
-          return (
-            <div className="asset-content">
-              <div className="content-preview">
-                {asset.category === 'art' ? (
-                  <div className="image-placeholder">
-                    <p>🖼️ High-resolution digital artwork</p>
-                    <p className="content-note">In a real app, this would display the actual image</p>
-                  </div>
-                ) : (
-                  <div className="text-content">
-                    <p>{content}</p>
-                  </div>
-                )}
+    // Generic rendering without accessType
+    if (content && content.startsWith('http')) {
+      return (
+        <div className="asset-content">
+          <div className="content-preview">
+            {asset.category === 'art' ? (
+              <div className="image-placeholder">
+                <p>🖼️ High-resolution digital artwork</p>
+                <p className="content-note">In a real app, this would display the actual image</p>
               </div>
-            </div>
-          );
-        } else {
-          return (
-            <div className="asset-content">
+            ) : (
               <div className="text-content">
                 <p>{content}</p>
               </div>
-            </div>
-          );
-        }
-      case 'play':
-        return (
-          <div className="asset-content">
-            <div className="game-item">
-              <h3>Game Item Unlocked!</h3>
-              <div className="item-details">
-                <p>{content}</p>
-              </div>
-              <button className="use-item-btn">⚔️ Equip Item</button>
-              <p className="content-note">In a real game, this would add the item to your inventory</p>
-            </div>
+            )}
           </div>
-        );
-
-      default:
-        return (
-          <div className="asset-content">
-            <div className="generic-content">
-              <p>{content}</p>
-            </div>
-          </div>
-        );
+        </div>
+      );
     }
+    return (
+      <div className="asset-content">
+        <div className="text-content">
+          <p>{content}</p>
+        </div>
+      </div>
+    );
   };
 
   return (

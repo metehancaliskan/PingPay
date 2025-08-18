@@ -8,7 +8,10 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@coinbase/x402": "^0.4.2",
     "@rainbow-me/rainbowkit": "^2.2.8",
+    "@supabase/ssr": "^0.6.1",
+    "@supabase/supabase-js": "^2.55.0",
     "@tanstack/react-query": "^5.0.0",
     "@types/node": "^24.1.0",
     "fetch": "^1.1.0",

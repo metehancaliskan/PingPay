@@ -308,8 +308,11 @@ Last error: ${altError.message}`);
 
       setUploadProgress(75);
 
+      console.log("Product ananin ami:", productData);
+
       // Call the payment endpoint to create the listing (costs $0.10)
       const result = await api.createProductListing(productData);
+
 
       setUploadProgress(100);
 
